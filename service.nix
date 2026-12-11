@@ -476,8 +476,8 @@ in {
       default = pkgs.fetchFromGitHub {
         owner = "resonite-modding-group";
         repo = "ResoniteModLoader";
-        rev = "5.0.4";
-        hash = "sha256-AtoP7QzUG6Q2gtujGQKgo+tfySBViuX9YjmE0SAb77o=";
+        rev = "5.0.5";
+        hash = "sha256-/f5DRLiyPg9Jy8RHSZBVL+92yT6KF9LTBW+EYRplP1M=";
       };
       description = "Source path to ResoniteModLoader.";
     };
