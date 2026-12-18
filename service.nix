@@ -1,4 +1,9 @@
-inputs@{ config, lib, pkgs, ... }:
+inputs@{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   service-name = "resonite-headless";
@@ -8,8 +13,7 @@ let
     patches = (oldAttrs.patches or [ ]) ++ [
       (pkgs.fetchpatch {
         name = "add-env-var-support.patch";
-        url =
-          "https://github.com/Cyberboss/DepotDownloader/commit/0b0a47a3ace04e772ee0861c2228686fe26716bc.patch";
+        url = "https://github.com/Cyberboss/DepotDownloader/commit/0b0a47a3ace04e772ee0861c2228686fe26716bc.patch";
         hash = "sha256-CV8ttUnS2Gp7Or5K8RrDtHSVz0jp2+dmQQX6p2uHhTc=";
       })
     ];
@@ -42,98 +46,98 @@ let
 
   rml-build-dir = "${mod-builds-cache-directory}/${rml-hash}";
 
-  rml-hash = builtins.hashString "sha256"
-    "ResoniteModLoader ${cfg.rml-source} ${
-      if cfg.harmony-override != null then
-        cfg.harmony-override
-      else
-        "DEFAULT HARMONY"
-    }";
+  rml-hash = builtins.hashString "sha256" "ResoniteModLoader ${cfg.rml-source} ${
+    if cfg.harmony-override != null then cfg.harmony-override else "DEFAULT HARMONY"
+  }";
 
-  build-rml-mods = if cfg.enable-rml then
-    (lib.concatStringsSep "\n" ([''
-      if [ ! -f "${rml-build-dir}/ResoniteModLoader.dll" ] || [ ! -f "${rml-build-dir}/0Harmony.dll" ]; then
-        ${systemd-notify} --status="Building ResoniteModLoader..."
+  build-rml-mods =
+    if cfg.enable-rml then
+      (lib.concatStringsSep "\n" (
+        [
+          ''
 
-        SOURCE_DIR=$(mktemp -d)
-        PUBLISH_DIR=$(mktemp -d)
-        trap 'rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"' EXIT
+            if [ ! -f "${rml-build-dir}/ResoniteModLoader.dll" ] || [ ! -f "${rml-build-dir}/0Harmony.dll" ]; then
+              ${systemd-notify} --status="Building ResoniteModLoader..."
 
-        cp -r ${cfg.rml-source}/. $SOURCE_DIR/
-        chmod -R 777 $SOURCE_DIR
-        pushd $SOURCE_DIR
-        ResonitePath=${headless-directory}/ ${
-          lib.getExe cfg.dotnet.sdk
-        } publish -o $PUBLISH_DIR /nowarn:NETSDK1194
+              SOURCE_DIR=$(mktemp -d)
+              PUBLISH_DIR=$(mktemp -d)
+              trap 'rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"' EXIT
 
-        rm -rf ${mod-builds-cache-directory}
-        mkdir -p ${rml-build-dir}/
-        mv $PUBLISH_DIR/ResoniteModLoader.dll ${rml-build-dir}/
+              cp -r ${cfg.rml-source}/. $SOURCE_DIR/
+              chmod -R 777 $SOURCE_DIR
+              pushd $SOURCE_DIR
+              ResonitePath=${headless-directory}/ ${lib.getExe cfg.dotnet.sdk} publish -o $PUBLISH_DIR /nowarn:NETSDK1194
 
-        ${
-          if cfg.harmony-override != null then
-            "cp ${cfg.harmony-override} ${rml-build-dir}/0Harmony.dll"
+              rm -rf ${mod-builds-cache-directory}
+              mkdir -p ${rml-build-dir}/
+              mv $PUBLISH_DIR/ResoniteModLoader.dll ${rml-build-dir}/
+
+              ${
+                if cfg.harmony-override != null then
+                  "cp ${cfg.harmony-override} ${rml-build-dir}/0Harmony.dll"
+                else
+                  "mv $PUBLISH_DIR/0Harmony.dll ${rml-build-dir}/"
+              }
+
+              popd
+              rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"
+            fi
+
+            cp ${rml-build-dir}/ResoniteModLoader.dll ${headless-directory}/Libraries/
+            cp ${rml-build-dir}/0Harmony.dll ${headless-directory}/rml_libs/
+          ''
+        ]
+        ++ (
+          if cfg.rml-mod-sources != null then
+            (map (
+              mod-definition:
+              let
+                mod-hash = builtins.hashString "sha256" "${mod-definition.name} ${
+                  if mod-definition.environment-statement != null then
+                    "${mod-definition.environment-statement "ForHash"}-HASH"
+                  else
+                    "NULL"
+                } ${mod-definition.src}";
+                mod-hashed-dir = "${mod-builds-cache-directory}/${mod-hash}";
+              in
+              ''
+
+                if [ ! -f "${mod-hashed-dir}/${mod-definition.name}.dll" ]; then
+                  ${systemd-notify} --status="Building mod: ${mod-definition.name}..."
+
+                  SOURCE_DIR=$(mktemp -d)
+                  PUBLISH_DIR=$(mktemp -d)
+                  trap 'rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"' EXIT
+
+                  cp -r ${mod-definition.src}/. $SOURCE_DIR/
+                  chmod -R 777 $SOURCE_DIR
+                  pushd $SOURCE_DIR
+                  ${mod-definition.environment-statement headless-directory} ${
+                    lib.getExe (if mod-definition.dotnet != null then mod-definition.dotnet else cfg.dotnet).sdk
+                  } publish -o $PUBLISH_DIR /nowarn:NETSDK1194
+
+                  mkdir -p ${mod-hashed-dir}
+                  mv $PUBLISH_DIR/${mod-definition.name}.dll ${mod-hashed-dir}/
+
+                  popd
+                  rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"
+                fi
+
+                cp ${mod-hashed-dir}/${mod-definition.name}.dll ${headless-directory}/rml_mods/
+              ''
+            ) cfg.rml-mod-sources)
           else
-            "mv $PUBLISH_DIR/0Harmony.dll ${rml-build-dir}/"
-        }
-
-        popd
-        rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"
-      fi
-
-      cp ${rml-build-dir}/ResoniteModLoader.dll ${headless-directory}/Libraries/
-      cp ${rml-build-dir}/0Harmony.dll ${headless-directory}/rml_libs/
-    ''] ++ (if cfg.rml-mod-sources != null then
-      (map (mod-definition:
-        let
-          mod-hash = builtins.hashString "sha256" "${mod-definition.name} ${
-              if mod-definition.environment-statement != null then
-                "${mod-definition.environment-statement "ForHash"}-HASH"
-              else
-                "NULL"
-            } ${mod-definition.src}";
-          mod-hashed-dir = "${mod-builds-cache-directory}/${mod-hash}";
-        in ''
-          if [ ! -f "${mod-hashed-dir}/${mod-definition.name}.dll" ]; then
-            ${systemd-notify} --status="Building mod: ${mod-definition.name}..."
-
-            SOURCE_DIR=$(mktemp -d)
-            PUBLISH_DIR=$(mktemp -d)
-            trap 'rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"' EXIT
-
-            cp -r ${mod-definition.src}/. $SOURCE_DIR/
-            chmod -R 777 $SOURCE_DIR
-            pushd $SOURCE_DIR
-            ${
-              mod-definition.environment-statement headless-directory
-            } ${
-              lib.getExe (if mod-definition.dotnet != null then
-                mod-definition.dotnet
-              else
-                cfg.dotnet).sdk
-            } publish -o $PUBLISH_DIR /nowarn:NETSDK1194
-
-            mkdir -p ${mod-hashed-dir}
-            mv $PUBLISH_DIR/${mod-definition.name}.dll ${mod-hashed-dir}/
-
-            popd
-            rm -rf "$PUBLISH_DIR" "$SOURCE_DIR"
-          fi
-
-          cp ${mod-hashed-dir}/${mod-definition.name}.dll ${headless-directory}/rml_mods/
-        '') cfg.rml-mod-sources)
+            [ ]
+        )
+      ))
     else
-      [ ])))
-  else
-    "";
+      "";
 
   patchelf-command = ''
-    ${
-      lib.getExe pkgs.patchelf
-    } --set-rpath "${pkgs.libpng}/lib:${pkgs.zlib}/lib:${pkgs.bzip2.out}/lib"'';
+    ${lib.getExe pkgs.patchelf} --set-rpath "${pkgs.libpng}/lib:${pkgs.zlib}/lib:${pkgs.bzip2.out}/lib"
+  '';
 
-  download-command =
-    "${lib.getExe depotdownloader} -app 2519830 -beta headless -dir ";
+  download-command = "${lib.getExe depotdownloader} -app 2519830 -beta headless -dir ";
 
   update-check-script = pkgs.writeShellScriptBin "${update-check}.sh" ''
     set -aeuo pipefail
@@ -192,6 +196,7 @@ let
 
   init-script-name = "${service-name}-update-and-start.sh";
   init-script = pkgs.writeShellScriptBin init-script-name ''
+
     set -aeuo pipefail
 
     echo "Sourcing ${cfg.credentials-file}"
@@ -204,11 +209,9 @@ let
         echo "ERROR: RESONITE_PASSWORD is required in ${cfg.credentials-file} but missing." >&2
         exit 1
     fi
-      
+
     echo "Substituting config from ${config-json} to ${runtime-config-path}"
-    ${
-      lib.getExe pkgs.jq
-    } --arg user "$RESONITE_USERNAME" --arg pass "$RESONITE_PASSWORD" '. + {loginCredential: $user, loginPassword: $pass}' ${config-json} > ${runtime-config-path}
+    ${lib.getExe pkgs.jq} --arg user "$RESONITE_USERNAME" --arg pass "$RESONITE_PASSWORD" '. + {loginCredential: $user, loginPassword: $pass}' ${config-json} > ${runtime-config-path}
 
     echo "Sourcing ${cfg.depotdownloader-env-file}"
     source ${cfg.depotdownloader-env-file}
@@ -216,104 +219,115 @@ let
     set +a
     set -x
 
-    ${(if !cfg.use-steam then
-      "echo 'Steam support is currently disabled! Resonite will not update!'"
-    else ''
-      ${systemd-notify} --status="Checking manifest..."
+    ${
+      (
+        if !cfg.use-steam then
+          "echo 'Steam support is currently disabled! Resonite will not update!'"
+        else
+          ''
+            ${systemd-notify} --status="Checking manifest..."
 
-      mkdir -p ${working-manifest-directory}
-      set +e
-      cp -f ${runtime-directory}/manifest_*  ${working-manifest-directory}/
-      set -e
+            mkdir -p ${working-manifest-directory}
+            set +e
+            cp -f ${runtime-directory}/manifest_*  ${working-manifest-directory}/
+            set -e
 
-      find ${working-manifest-directory} -type f -exec md5sum '{}' + | LC_ALL=C sort | md5sum > ${working-directory}/manifest-pre.txt
-      rm -rf ${working-manifest-directory}
-      mkdir ${working-manifest-directory}
-      ${download-command} ${working-manifest-directory} -manifest-only
-      rm -rf ${working-manifest-directory}/.DepotDownloader
-      find ${working-manifest-directory} -type f -exec md5sum '{}' + | LC_ALL=C sort | md5sum > ${working-directory}/manifest-post.txt
+            find ${working-manifest-directory} -type f -exec md5sum '{}' + | LC_ALL=C sort | md5sum > ${working-directory}/manifest-pre.txt
+            rm -rf ${working-manifest-directory}
+            mkdir ${working-manifest-directory}
+            ${download-command} ${working-manifest-directory} -manifest-only
+            rm -rf ${working-manifest-directory}/.DepotDownloader
+            find ${working-manifest-directory} -type f -exec md5sum '{}' + | LC_ALL=C sort | md5sum > ${working-directory}/manifest-post.txt
 
-      if ! ${cmp} -s ${working-directory}/manifest-pre.txt ${working-directory}/manifest-post.txt; then
-        echo "Manifest mismatch!"
-        ${systemd-notify} --status="Clearing old depot..."
+            if ! ${cmp} -s ${working-directory}/manifest-pre.txt ${working-directory}/manifest-post.txt; then
+              echo "Manifest mismatch!"
+              ${systemd-notify} --status="Clearing old depot..."
 
-        rm -rf ${runtime-directory} ${mod-builds-cache-directory}
-        ${systemd-notify} --status="Downloading new depot..."
-        ${download-command} ${runtime-directory}
+              rm -rf ${runtime-directory} ${mod-builds-cache-directory}
+              ${systemd-notify} --status="Downloading new depot..."
+              ${download-command} ${runtime-directory}
 
-        ${systemd-notify} --status="Patching binaries..."
-        for dir in ${headless-directory}/runtimes/*/; do
-          echo "Entering $dir"
-          for file in ''${dir}native/*.so; do
-            [ -f "$file" ] || continue  # Skip if it's a literal unexpanded glob
-            echo "Patching $file"
-            ${patchelf-command} $file
-          done
-        done
+              ${systemd-notify} --status="Patching binaries..."
+              for dir in ${headless-directory}/runtimes/*/; do
+                echo "Entering $dir"
+                for file in ''${dir}native/*.so; do
+                  [ -f "$file" ] || continue  # Skip if it's a literal unexpanded glob
+                  echo "Patching $file"
+                  ${patchelf-command} $file
+                done
+              done
 
-        for file in ${headless-directory}/RuntimeData/*; do
-          if [ -d "$file" ]; then
-            echo "Skipping directory: $file"
-            continue
-          fi
-          echo "Patching $file"
-          chmod 770 "$file"
-          set +e
-          ${patchelf-command} $file
-          set -e
-        done
+              for file in ${headless-directory}/RuntimeData/*; do
+                if [ -d "$file" ]; then
+                  echo "Skipping directory: $file"
+                  continue
+                fi
+                echo "Patching $file"
+                chmod 770 "$file"
+                set +e
+                ${patchelf-command} $file
+                set -e
+              done
 
-        ${
-          (if cfg.enable-rml then
-            ''${systemd-notify} --status="Installing ResoniteModLoader..."''
-          else
-            "")
-        }
+              ${
+                (if cfg.enable-rml then ''${systemd-notify} --status="Installing ResoniteModLoader..."'' else "")
+              }
 
-        cp ${working-manifest-directory}/* ${runtime-directory}/
-      fi
-    '')}
+              cp ${working-manifest-directory}/* ${runtime-directory}/
+            fi
+          ''
+      )
+    }
 
-    ${(if cfg.enable-rml then ''
-      mkdir -p ${headless-directory}/Libraries
-      mkdir -p ${headless-directory}/rml_libs
-      mkdir -p ${headless-directory}/rml_config
-      mkdir -p ${headless-directory}/rml_mods
+    ${
+      (
+        if cfg.enable-rml then
+          ''
 
-      chmod -R 770 ${headless-directory}/Libraries
-      chmod -R 770 ${headless-directory}/rml_libs
-      chmod -R 770 ${headless-directory}/rml_config
-      chmod -R 770 ${headless-directory}/rml_mods
+            mkdir -p ${headless-directory}/Libraries
+            mkdir -p ${headless-directory}/rml_libs
+            mkdir -p ${headless-directory}/rml_config
+            mkdir -p ${headless-directory}/rml_mods
 
-      rm -rf ${headless-directory}/Libraries
-      rm -rf ${headless-directory}/rml_libs
-      rm -rf ${headless-directory}/rml_config
-      rm -rf ${headless-directory}/rml_mods
+            chmod -R 770 ${headless-directory}/Libraries
+            chmod -R 770 ${headless-directory}/rml_libs
+            chmod -R 770 ${headless-directory}/rml_config
+            chmod -R 770 ${headless-directory}/rml_mods
 
-      mkdir -p ${headless-directory}/Libraries
-      mkdir -p ${headless-directory}/rml_libs
-      mkdir -p ${headless-directory}/rml_config
-      mkdir -p ${headless-directory}/rml_mods
+            rm -rf ${headless-directory}/Libraries
+            rm -rf ${headless-directory}/rml_libs
+            rm -rf ${headless-directory}/rml_config
+            rm -rf ${headless-directory}/rml_mods
 
-      ${build-rml-mods}
+            mkdir -p ${headless-directory}/Libraries
+            mkdir -p ${headless-directory}/rml_libs
+            mkdir -p ${headless-directory}/rml_config
+            mkdir -p ${headless-directory}/rml_mods
 
-      # Loop through and copy each path securely
-      ${lib.concatMapStringsSep "\n" (p: ''
-        echo "Copying ${toString p} to ${headless-directory}/rml_mods/..."
-        cp -f "${toString p}" "${headless-directory}/rml_mods/"
-      '') cfg.rml-mods}
+            ${build-rml-mods}
 
-      ${lib.concatMapStringsSep "\n" (p: ''
-        echo "Copying ${toString p} to ${headless-directory}/rml_config/..."
-        cp -f "${toString p}" "${headless-directory}/rml_config/"
-      '') cfg.rml-configs}
+            # Loop through and copy each path securely
+            ${lib.concatMapStringsSep "\n" (p: ''
 
-      chmod -R 770 ${headless-directory}/Libraries
-      chmod -R 770 ${headless-directory}/rml_libs
-      chmod -R 770 ${headless-directory}/rml_config
-      chmod -R 770 ${headless-directory}/rml_mods
-    '' else
-      "")}
+              echo "Copying ${toString p} to ${headless-directory}/rml_mods/..."
+              cp -f "${toString p}" "${headless-directory}/rml_mods/"
+            '') cfg.rml-mods}
+
+            ${lib.concatMapStringsSep "\n" (p: ''
+
+              echo "Copying ${toString p} to ${headless-directory}/rml_config/..."
+              cp -f "${toString p}" "${headless-directory}/rml_config/"
+            '') cfg.rml-configs}
+
+            chmod -R 770 ${headless-directory}/Libraries
+            chmod -R 770 ${headless-directory}/rml_libs
+            chmod -R 770 ${headless-directory}/rml_config
+            chmod -R 770 ${headless-directory}/rml_mods
+          ''
+        else
+          ""
+      )
+    }
 
     # Copy the system's libmsquic to every runtime directory just to be sure
     for runtime_dir in ${headless-directory}/runtimes/*; do
@@ -326,30 +340,34 @@ let
 
     cd ${headless-directory}
 
-    ${(if !cfg.disable-ready-notify then
-      ''${systemd-notify} --ready --status="Executing headless..."''
-    else
-      "")}
-    ${(if cfg.disable-ready-notify then
-      ''${systemd-notify} --status="Executing headless..."''
-    else
-      "")}
+    ${
+      (
+        if !cfg.disable-ready-notify then
+          ''${systemd-notify} --ready --status="Executing headless..."''
+        else
+          ""
+      )
+    }
+    ${(if cfg.disable-ready-notify then ''${systemd-notify} --status="Executing headless..."'' else "")}
 
-    ${if cfg.engine-config != null then
-      "ENGINE_CONFIG=${cfg.engine-config}"
-    else
-      (if cfg.quic-wan-ip-file != null then ''
-        WAN_IP=$(tr -d '[:space:]' < "${cfg.quic-wan-ip-file}")
-        ENGINE_CONFIG=${working-directory}/EngineConfig.json
-        ${
-          lib.getExe pkgs.jq
-        } -n --arg ip "$WAN_IP" '{quicConfig: {publicIP: $ip}}' > $ENGINE_CONFIG
-      '' else
-        "")}
+    ${
+      if cfg.engine-config != null then
+        "ENGINE_CONFIG=${cfg.engine-config}"
+      else
+        (
+          if cfg.quic-wan-ip-file != null then
+            ''
 
-    exec ${
-      lib.getExe cfg.dotnet.runtime
-    } ${headless-directory}/Resonite.dll -HeadlessConfig ${runtime-config-path}${
+              WAN_IP=$(tr -d '[:space:]' < "${cfg.quic-wan-ip-file}")
+              ENGINE_CONFIG=${working-directory}/EngineConfig.json
+              ${lib.getExe pkgs.jq} -n --arg ip "$WAN_IP" '{quicConfig: {publicIP: $ip}}' > $ENGINE_CONFIG
+            ''
+          else
+            ""
+        )
+    }
+
+    exec ${lib.getExe cfg.dotnet.runtime} ${headless-directory}/Resonite.dll -HeadlessConfig ${runtime-config-path}${
       if cfg.enable-rml then
         " -LoadAssembly ${headless-directory}/Libraries/ResoniteModLoader.dll"
       else
@@ -359,22 +377,21 @@ let
         " -EngineConfig $ENGINE_CONFIG"
       else
         ""
-    }${
-      if cfg.use-cloudflare-proxy then
-        " -CloudProfile StagingCloudflare"
-      else
-        ""
-    }
+    }${if cfg.use-cloudflare-proxy then " -CloudProfile StagingCloudflare" else ""}
   '';
 
-  config-json = jsonFormat.generate config-filename (cfg.config-json // {
-    dataFolder = resonite-data-directory;
-    cacheFolder = resonite-cache-directory;
-    logsFolder = log-directory-path;
-    loginCredential = null;
-    loginPassword = null;
-  });
-in {
+  config-json = jsonFormat.generate config-filename (
+    cfg.config-json
+    // {
+      dataFolder = resonite-data-directory;
+      cacheFolder = resonite-cache-directory;
+      logsFolder = log-directory-path;
+      loginCredential = null;
+      loginPassword = null;
+    }
+  );
+in
+{
   options.services.${service-name} = {
     enable = lib.mkEnableOption "Resonite auto-updating headless service";
 
@@ -485,56 +502,53 @@ in {
     engine-config = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
       default = null;
-      description =
-        "Path used to set the `-EngineConfig` parameter, if present. If set, this overwrites the generated engine config for quic-wan-ip-file";
+      description = "Path used to set the `-EngineConfig` parameter, if present. If set, this overwrites the generated engine config for quic-wan-ip-file";
     };
 
     quic-wan-ip-file = lib.mkOption {
       type = lib.types.nonEmptyStr;
       default = null;
-      description =
-        "Path containing the WAN IP used to configure the QUIC engine config. No effect if engine-config is set.";
+      description = "Path containing the WAN IP used to configure the QUIC engine config. No effect if engine-config is set.";
     };
 
     dotnet = lib.mkOption {
       type = lib.types.anything;
       default = pkgs.dotnetCorePackages.dotnet_11;
       example = lib.literalExpression "pkgs.dotnetCorePackages.dotnet_11";
-      description =
-        "The dotnet version set to use for building mods and running Resonite.";
+      description = "The dotnet version set to use for building mods and running Resonite.";
     };
 
     rml-mod-sources = lib.mkOption {
-      type = lib.types.nullOr (lib.types.listOf (lib.types.submodule {
-        options = {
-          name = lib.mkOption {
-            type = lib.types.str;
-            description = "Name of the mod library and output .dll.";
-            example = "MyMod";
-          };
-          src = lib.mkOption {
-            type = lib.types.path;
-            description =
-              "Source code for the mod. Should accept $(ResonitePath) as an environment variable to specify the path to the latest resonite source code";
-          };
-          environment-statement = lib.mkOption {
-            type = lib.types.functionTo lib.types.str;
-            default = headless-directory: "ResonitePath=${headless-directory}/";
-            example = lib.literalExpression
-              ''headless-directory: "HeadlessPath=''${headless-directory}"'';
-            description =
-              "A function taking the full path to the resonite headless binary directory and returning a pre-command environment set string to use for building the mod";
-          };
+      type = lib.types.nullOr (
+        lib.types.listOf (
+          lib.types.submodule {
+            options = {
+              name = lib.mkOption {
+                type = lib.types.str;
+                description = "Name of the mod library and output .dll.";
+                example = "MyMod";
+              };
+              src = lib.mkOption {
+                type = lib.types.path;
+                description = "Source code for the mod. Should accept $(ResonitePath) as an environment variable to specify the path to the latest resonite source code";
+              };
+              environment-statement = lib.mkOption {
+                type = lib.types.functionTo lib.types.str;
+                default = headless-directory: "ResonitePath=${headless-directory}/";
+                example = lib.literalExpression ''headless-directory: "HeadlessPath=''${headless-directory}"'';
+                description = "A function taking the full path to the resonite headless binary directory and returning a pre-command environment set string to use for building the mod";
+              };
 
-          dotnet = lib.mkOption {
-            type = lib.types.anything;
-            default = null;
-            example = lib.literalExpression "pkgs.dotnetCorePackages.dotnet_11";
-            description =
-              "The dotnet version override to use for building this specific mod if not the default.";
-          };
-        };
-      }));
+              dotnet = lib.mkOption {
+                type = lib.types.anything;
+                default = null;
+                example = lib.literalExpression "pkgs.dotnetCorePackages.dotnet_11";
+                description = "The dotnet version override to use for building this specific mod if not the default.";
+              };
+            };
+          }
+        )
+      );
       default = null;
       description = ''
         A list of ResoniteModLoader mod sources to install.
@@ -557,8 +571,7 @@ in {
       '';
     };
 
-    use-cloudflare-proxy =
-      lib.mkEnableOption "Use the 'StagingCloudflare' cloud profile.";
+    use-cloudflare-proxy = lib.mkEnableOption "Use the 'StagingCloudflare' cloud profile.";
   };
 
   config = lib.mkIf cfg.enable {
@@ -594,12 +607,14 @@ in {
             RuntimeDirectory = service-name;
             CacheDirectory = cache-directory-name;
             WorkingDirectory = working-directory;
-            KillSignal =
-              "SIGINT"; # Resonite doesn't respond to SIGTERM and dies immediately
+            KillSignal = "SIGINT"; # Resonite doesn't respond to SIGTERM and dies immediately
             WatchdogSignal = "";
           };
-          restartTriggers = [ config-json cfg.auto-update-interval ]
-            ++ cfg.additional-restart-triggers;
+          restartTriggers = [
+            config-json
+            cfg.auto-update-interval
+          ]
+          ++ cfg.additional-restart-triggers;
           wantedBy = [ "multi-user.target" ];
           wants = [ "network-online.target" ];
           after = [ "network-online.target" ];
@@ -613,15 +628,13 @@ in {
             CacheDirectory = update-check;
           };
         };
-        "${service-name}-restart" =
-          lib.mkIf (cfg.quic-wan-ip-file != null && cfg.engine-config == null) {
-            description = "Restart ${service-name}";
-            serviceConfig = {
-              Type = "oneshot";
-              ExecStart =
-                "${pkgs.systemd}/bin/systemctl restart ${service-name}.service";
-            };
+        "${service-name}-restart" = lib.mkIf (cfg.quic-wan-ip-file != null && cfg.engine-config == null) {
+          description = "Restart ${service-name}";
+          serviceConfig = {
+            Type = "oneshot";
+            ExecStart = "${pkgs.systemd}/bin/systemctl restart ${service-name}.service";
           };
+        };
       };
       timers."${update-check}" = lib.mkIf cfg.use-steam {
         timerConfig = {
@@ -633,18 +646,17 @@ in {
       };
       paths = {
         "${service-name}-ip-watcher" =
-          lib.mkIf (cfg.quic-wan-ip-file != null && cfg.engine-config == null) {
-            description =
-              "Watch file for changes to ${cfg.quic-wan-ip-file} to restart the ${service-name} service.";
-            wantedBy = [ "multi-user.target" ];
-            pathConfig = {
-              PathChanged = cfg.quic-wan-ip-file;
-              Unit = "${service-name}-restart.service";
+          lib.mkIf (cfg.quic-wan-ip-file != null && cfg.engine-config == null)
+            {
+              description = "Watch file for changes to ${cfg.quic-wan-ip-file} to restart the ${service-name} service.";
+              wantedBy = [ "multi-user.target" ];
+              pathConfig = {
+                PathChanged = cfg.quic-wan-ip-file;
+                Unit = "${service-name}-restart.service";
+              };
             };
-          };
         "${update-check}" = {
-          description =
-            "Watch file for changes to ${force-file-path} to run the ${update-check} service.";
+          description = "Watch file for changes to ${force-file-path} to run the ${update-check} service.";
           wantedBy = [ "multi-user.target" ];
           pathConfig.PathChanged = force-file-path;
         };
