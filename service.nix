@@ -19,6 +19,18 @@ let
     ];
   });
 
+  use-vendored-harmony = true;
+  rml-metadata = {
+    owner = "resonite-modding-group";
+    repo = "ResoniteModLoader";
+    rev = "5.0.6";
+    hash = "sha256-GT/ZLufjnU2u1SlKWDl1lJFKnB/67ojweBCzyuhD5zg=";
+  };
+  released-harmony = pkgs.fetchurl {
+    url = "https://github.com/${rml-metadata.owner}/${rml-metadata.repo}/releases/download/${rml-metadata.rev}/0Harmony.dll";
+    hash = "sha256-ridoMuuz5hC1CFQ8ot9obywTdTWDR/h9BYs3oUpgxvc=";
+  };
+
   jsonFormat = pkgs.formats.json { };
 
   cache-directory-name = service-name;
@@ -55,7 +67,6 @@ let
       (lib.concatStringsSep "\n" (
         [
           ''
-
             if [ ! -f "${rml-build-dir}/ResoniteModLoader.dll" ] || [ ! -f "${rml-build-dir}/0Harmony.dll" ]; then
               ${systemd-notify} --status="Building ResoniteModLoader..."
 
@@ -466,7 +477,7 @@ in
 
     harmony-override = lib.mkOption {
       type = lib.types.nullOr lib.types.path;
-      default = false;
+      default = if use-vendored-harmony then released-harmony else null;
       description = ''
         Optional path to a 0Harmony.dll to use in place of RML's.
       '';
@@ -490,12 +501,7 @@ in
 
     rml-source = lib.mkOption {
       type = lib.types.path;
-      default = pkgs.fetchFromGitHub {
-        owner = "resonite-modding-group";
-        repo = "ResoniteModLoader";
-        rev = "5.0.6";
-        hash = "sha256-GT/ZLufjnU2u1SlKWDl1lJFKnB/67ojweBCzyuhD5zg=";
-      };
+      default = pkgs.fetchFromGitHub rml-metadata;
       description = "Source path to ResoniteModLoader.";
     };
 
