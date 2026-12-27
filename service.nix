@@ -144,9 +144,7 @@ let
     else
       "";
 
-  patchelf-command = ''
-    ${lib.getExe pkgs.patchelf} --set-rpath "${pkgs.libpng}/lib:${pkgs.zlib}/lib:${pkgs.bzip2.out}/lib"
-  '';
+  patchelf-command = "${lib.getExe pkgs.patchelf} --set-rpath \"${pkgs.libpng}/lib:${pkgs.zlib}/lib:${pkgs.bzip2.out}/lib\"";
 
   download-command = "${lib.getExe depotdownloader} -app 2519830 -beta headless -dir ";
 
