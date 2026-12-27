@@ -617,10 +617,7 @@ in
           restartTriggers = [
             config-json
             cfg.auto-update-interval
-            cfg.rml-source
-            cfg.rml-mods
           ]
-          ++ cfg.rml-mod-sources
           ++ cfg.additional-restart-triggers;
           wantedBy = [ "multi-user.target" ];
           wants = [ "network-online.target" ];
